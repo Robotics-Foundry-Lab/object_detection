@@ -17,7 +17,7 @@ services:
       - seccomp:unconfined
       - apparmor:unconfined
     init: true # forwards docker stop to ros2 launch and reaps zombie processes
-    restart: always
+    restart: on-failure # crash recovery only; boot autostart is handled by the feature_manager
     environment:
       # Override per run, e.g.: RUN_MODE=bag VIS_MODE=full docker compose up
       YOLO_MODEL: ${YOLO_MODEL:-yolov8s} # yolov8n / yolov8s / yolov8m / yolov8l / yolov8x (auto-downloaded) or a custom model
