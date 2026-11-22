@@ -39,7 +39,30 @@ RUN apt-get update --allow-releaseinfo-change \
     curl jq tar \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install ultralytics onnx "numpy<2"
+# torch/torchvision must be the Jetson CUDA builds (the pypi wheels pulled in by ultralytics have no
+# CUDA on the Jetson). 2.8 is the last version whose torch.onnx.export defaults to the TorchScript
+# exporter that NanoOWL's ONNX export relies on. The jetson-ai-lab index mirrors pypi for the rest.
+# packaging>=24: the preinstalled 21.3 breaks setuptools for the legacy setup.py installs below.
+RUN pip3 install --index-url https://pypi.jetson-ai-lab.io/jp6/cu126 \
+    torch==2.8.0 torchvision==0.23.0 ultralytics onnx "numpy<2" \
+    transformers==4.46.3 "packaging>=24"
+
+# NanoOWL + torch2trt (runs the TensorRT image encoder engine), pinned to tested commits.
+# --no-build-isolation: torch2trt's setup.py imports torch and tensorrt. tensorrt cannot load
+# during docker build (libnvdla_compiler.so is only mounted by the nvidia runtime) and setup.py
+# only reads its version, so it is replaced by a stub. torch2trt itself is first imported at
+# container start, where the runtime provides the library.
+ARG TORCH2TRT_COMMIT=4e820ae31b4e35d59685935223b05b2e11d47b03
+ARG NANOOWL_COMMIT=fb553dee4c58f8c53ec2bf01f355a54648e67dbd
+RUN git clone https://github.com/NVIDIA-AI-IOT/torch2trt.git /tmp/torch2trt \
+    && git -C /tmp/torch2trt checkout ${TORCH2TRT_COMMIT} \
+    && sed -i 's/^import tensorrt$/import types; tensorrt = types.SimpleNamespace(__version__="10.7")/' \
+        /tmp/torch2trt/setup.py \
+    && git clone https://github.com/NVIDIA-AI-IOT/nanoowl.git /tmp/nanoowl \
+    && git -C /tmp/nanoowl checkout ${NANOOWL_COMMIT} \
+    && pip3 install --no-deps --no-build-isolation /tmp/torch2trt /tmp/nanoowl \
+    && rm -rf /tmp/torch2trt /tmp/nanoowl \
+    && python3 -c "import nanoowl.owl_predictor"
 
 RUN echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc
 ARG WORKSPACE

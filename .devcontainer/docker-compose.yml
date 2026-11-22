@@ -20,6 +20,9 @@ services:
     restart: on-failure # crash recovery only; boot autostart is handled by the feature_manager
     environment:
       # Override per run, e.g.: RUN_MODE=bag VIS_MODE=full docker compose up
+      DETECTOR: ${DETECTOR:-yolov8} # yolov8 (80 COCO classes) / nanoowl (open vocabulary, detects what NANOOWL_QUERY names)
+      NANOOWL_QUERY: ${NANOOWL_QUERY:-a person, a dog, a potted plant} # comma-separated, change at runtime on /nanoowl/query
+      NANOOWL_THRESHOLD: ${NANOOWL_THRESHOLD:-0.25} # initial value, adjustable live in the Detection tab or on /nanoowl/threshold
       YOLO_MODEL: ${YOLO_MODEL:-yolov8s} # yolov8n / yolov8s / yolov8m / yolov8l / yolov8x (auto-downloaded) or a custom model
       RUN_MODE: ${RUN_MODE:-standalone} # standalone (own camera) / composite (camera from realsense container) / bag (quickstart rosbag)
       VIS_MODE: ${VIS_MODE:-sparse} # sparse (person, dog, potted plant) / full (all classes) / none

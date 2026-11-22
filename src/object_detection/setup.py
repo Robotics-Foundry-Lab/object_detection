@@ -27,7 +27,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'yolov8_sparse_visualizer = object_detection.yolov8_sparse_visualizer:main'
+            'yolov8_sparse_visualizer = object_detection.yolov8_sparse_visualizer:main',
+            'nanoowl_detector = object_detection.nanoowl_detector:main',
         ],
     },
 )

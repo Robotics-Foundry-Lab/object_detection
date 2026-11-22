@@ -39,7 +39,7 @@ RUN_MODE=bag docker compose config | grep -E "RUN_MODE|VIS_MODE|YOLO_MODEL"
 1. [entrypoint.sh](entrypoint.sh) sources ROS and runs [setup_yolo_v8_assets.sh](setup_yolo_v8_assets.sh), which makes sure the model exists (downloading and exporting it if needed).
 2. It then `exec`s [object_detection.launch.py](src/object_detection/launch/object_detection.launch.py), which contains all mode logic.
 
-The visualizer and the image republisher respawn automatically if they crash. If the Isaac ROS container (camera + YOLOv8) or the bag player dies, the launch shuts down and Docker restarts the container (`restart: always`).
+The visualizer and the image republisher respawn automatically if they crash. If the Isaac ROS container (camera + YOLOv8), the NanoOWL node or the bag player dies, the launch shuts down, [entrypoint.sh](entrypoint.sh) exits with 1 and Docker restarts the container (`restart: on-failure`). `ros2 launch` itself would exit with 0 there, which Docker does not restart.
 
 The launch file can also be used directly inside the container:
 ```bash
@@ -50,7 +50,17 @@ After changing anything in `src/`, rebuild with `./build.sh`.
 
 ## ⚙️ Configuration
 
-YOLO_MODEL
+DETECTOR
+
+    yolov8  → Isaac ROS YOLOv8, 80 fixed COCO classes (default)
+    nanoowl → NanoOWL (OWL-ViT B/32 in TensorRT), open vocabulary: detects whatever NANOOWL_QUERY names
+
+NANOOWL_QUERY / NANOOWL_THRESHOLD (only for `DETECTOR=nanoowl`)
+
+    comma-separated text query, default "a person, a dog, a potted plant"
+    score threshold for every label, default 0.25 (adjustable live, see below)
+
+YOLO_MODEL (only for `DETECTOR=yolov8`)
 
     yolov8n (default, lower memory usage)
     yolov8s, yolov8m, yolov8l, yolov8x (larger, need more VRAM)
@@ -62,13 +72,34 @@ RUN_MODE
     composite  → detection only, expects /image_rect + /camera_info_rect from another container (default)
     bag        → detection on the looping quickstart rosbag (publishes /image_rect itself)
 
-VIS_MODE
+VIS_MODE (only for `DETECTOR=yolov8`; NanoOWL always draws all query labels)
 
     sparse → displays only persons, dogs and potted plants (default)
     full   → displays all classes
     none   → no visualizer
 
 The detection node always publishes all found classes on /detections_output, VIS_MODE only affects /yolov8_processed_image (and its /compressed version).
+
+## 🦉 NanoOWL (open-vocabulary detection)
+
+```bash
+DETECTOR=nanoowl NANOOWL_QUERY="a person, a backpack, an open door" docker compose up
+```
+Change the query at runtime without a restart (the text embeddings are recomputed once per query):
+```bash
+ros2 topic pub --once /nanoowl/query std_msgs/String "data: 'a person, a red chair'"
+ros2 topic pub --once /nanoowl/threshold std_msgs/Float32 "data: 0.3"
+```
+The threshold matters a lot: OWL-ViT reports many weak hits (0.1-0.2, parts of objects, look-alikes) that come and go from frame to frame, while real objects scored 0.3-0.5 in a test. At 0.1 the number of boxes changed in 139 of 224 frames, at 0.25 in 12. Scores depend on the wording of the query, so raise the threshold when boxes flicker and lower it when objects are missed. The node adds "a"/"an" to labels without an article, because OWL-ViT learned from captions: for the same camera image "Person" scored 0.11 and "a person" 0.36 (case does not matter). Labels that start with a determiner, or are one word ending in "s" (taken as a plural), are used as typed. Both are also in the feature manager's Detection tab.
+- Subscribes /image_rect (from the RealSense in `standalone`, from the Navigation container in `composite`, from the rosbag in `bag`).
+- Publishes /detections_output (`vision_msgs/Detection2DArray`, boxes in /image_rect pixels; `class_id` is the query label text, not a COCO index) and /nanoowl_processed_image (+ /compressed, whitelisted in the foxglove bridge).
+- Node: [nanoowl_detector.py](src/object_detection/object_detection/nanoowl_detector.py). It always works on the newest image and logs its rate every 10 s.
+
+On first start [setup_nanoowl_assets.sh](setup_nanoowl_assets.sh) downloads the OWL-ViT weights into `isaac_ros_assets/huggingface/`, exports the image encoder to ONNX on the CPU and builds `isaac_ros_assets/models/nanoowl/owl_image_encoder_patch32.engine` with `trtexec`. The build needs several GB of memory: it once froze the Jetson while YOLOv8 was running next to it, so the script refuses to build with less than 3.5 GB available (`NANOOWL_MIN_AVAILABLE_MB`). Do the first start with Navigation and YOLOv8 stopped. Even then TensorRT often runs out of GPU memory mid-build (on 2026-11-22, 7 of 8 attempts failed with 3.9 GB available, ~2 min each); a failed attempt exits the container and Docker retries automatically until the engine exists. After that, starts take ~15 s.
+
+Measured on the Orin 8 GB: ~50 ms per image, ~15 Hz with the RealSense in `standalone` mode. Only the TensorRT engine runs on the GPU: the text encoder (needed only when the query changes, < 0.5 s) stays on the CPU without the unused vision tower. Loading the full model to the GPU ran out of memory next to the RealSense pipeline. On the Jetson, a CUDA out-of-memory error in PyTorch shows up as `NVML_SUCCESS == r INTERNAL ASSERT FAILED`. Overlapping boxes of the same label are merged by NMS (`nms_iou` parameter, default 0.5).
+
+The image ships the Jetson CUDA build of torch 2.8 (jetson-ai-lab index) plus pinned `torch2trt`, `nanoowl` and `transformers==4.46.3`, see the [Dockerfile](.devcontainer/Dockerfile).
 
 ## 📁 Asset Management
 
