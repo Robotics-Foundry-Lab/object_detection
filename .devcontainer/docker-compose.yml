@@ -19,6 +19,10 @@ services:
     init: true # forwards docker stop to ros2 launch and reaps zombie processes
     restart: on-failure # crash recovery only; boot autostart is handled by the feature_manager
     environment:
+      # Boot in which the feature manager started this container. entrypoint.sh exits 0 when it does
+      # not match the current boot, so Docker's on-failure restart at power-on does not start it.
+      # Manual start: START_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id) docker compose up -d
+      START_BOOT_ID: ${START_BOOT_ID:-}
       # Override per run, e.g.: RUN_MODE=bag VIS_MODE=full docker compose up
       DETECTOR: ${DETECTOR:-yolov8} # yolov8 (80 COCO classes) / nanoowl (open vocabulary, detects what NANOOWL_QUERY names)
       NANOOWL_QUERY: ${NANOOWL_QUERY:-a person, a dog, a potted plant} # comma-separated, change at runtime on /nanoowl/query

@@ -3,6 +3,17 @@
 # Mode logic lives in src/object_detection/launch/object_detection.launch.py.
 set -eo pipefail
 
+# Only run in the boot in which the feature manager started the container. Docker's restart:
+# on-failure also starts a container at power-on if it was still running at power-off; exit 0 then,
+# which on-failure does not retry. Crash restarts within the same boot keep the matching id.
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)"
+if [ "${START_BOOT_ID:-}" != "${BOOT_ID}" ]; then
+    echo "Object detection not started: START_BOOT_ID '${START_BOOT_ID:-}' is not this boot (${BOOT_ID})."
+    echo "Start it from the feature manager, or manually with"
+    echo "  START_BOOT_ID=\$(cat /proc/sys/kernel/random/boot_id) docker compose up -d"
+    exit 0
+fi
+
 # Source ROS environments
 source /opt/ros/humble/setup.bash
 source /opt/ros_ws/install/setup.bash
