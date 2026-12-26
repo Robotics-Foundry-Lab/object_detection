@@ -60,7 +60,8 @@ ros2 launch object_detection object_detection.launch.py \
     model:="${YOLO_MODEL}" \
     detector:="${DETECTOR}" \
     nanoowl_query:="${NANOOWL_QUERY}" \
-    nanoowl_threshold:="${NANOOWL_THRESHOLD}" &
+    nanoowl_threshold:="${NANOOWL_THRESHOLD}" \
+    use_sim_time:="${USE_SIM_TIME:-false}" &
 launch_pid=$!
 rc=0
 while kill -0 "${launch_pid}" 2>/dev/null; do

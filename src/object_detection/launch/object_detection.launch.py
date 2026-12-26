@@ -29,7 +29,7 @@ from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunch
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 
 ISAAC_ROS_WS = os.environ.get('ISAAC_ROS_WS', '/workspaces/object_detection')
@@ -155,5 +155,8 @@ def generate_launch_description():
                               description='Comma-separated NanoOWL text query (initial value)'),
         DeclareLaunchArgument('nanoowl_threshold', default_value='0.25',
                               description='NanoOWL score threshold for every query label'),
+        DeclareLaunchArgument('use_sim_time', default_value='false',
+                              description='true with the simulator (/clock)'),
+        SetParameter(name='use_sim_time', value=LaunchConfiguration('use_sim_time')),
         OpaqueFunction(function=launch_setup),
     ])
